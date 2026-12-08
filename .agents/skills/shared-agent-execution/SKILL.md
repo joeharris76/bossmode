@@ -1,68 +1,127 @@
 ---
 name: agent-execution
-description: Select model tiers, map reasoning effort, and dispatch delegated work through native or external agent harnesses. Use when a workflow must choose an agent model or effort level, or launch a manager, worker, or independent reviewer. Do not use for direct, undelegated tool calls.
+description: Select OMP workload roles, map reasoning effort, and dispatch delegated work through native or external agent harnesses. Use when a workflow must choose an agent role or effort level, or launch a manager, worker, or independent reviewer; do not use for direct, undelegated tool calls.
 ---
 
 # Agent Execution
 
-Use this skill to select models, set reasoning effort, or configure agent harnesses when delegating work. The calling skill still owns task decomposition, authorization, workspace isolation, and acceptance criteria.
+Use this component when another skill delegates work and needs a consistent
+workload role, reasoning effort, or agent harness configuration. The calling skill
+continues to own task decomposition, authorization, workspace isolation, and
+acceptance criteria.
 
-## Model Tiers
+Role to model, effort, and fallbacks come only from live OMP config. Read
+them with `omp config get modelRoles --json` and
+`omp config get retry.fallbackChains --json`; OMP agents select a role with
+`@role` (for example `@review`). This skill holds no model IDs or efforts. If
+OMP config or `~/.agents/harnesses.md` is unavailable, use native subagents
+only and never recall a model ID. Explicit user choice overrides config.
 
-Tiers describe roles, not just quality. Match the model to the task's complexity and risk.
+## Workload Roles
 
-**Selection Rule**: Choose the tier below. For native dispatch, use the model name directly. For external harnesses, use the specific identifier from [references/external-harnesses.md](references/external-harnesses.md). Select the tier before the effort level: additional effort can improve bounded lower-tier work but does not substitute for a higher capability tier.
+Roles describe workload fit, not a quality hierarchy. A role never
+auto-classifies a prompt, grants permissions, enters plan mode, enables an
+advisor, or guarantees independent review on its own.
 
-- **Tier 1: Strategic**
-  - Models: `gpt-5.6-sol`, `claude-fable-5`
-  - Usage: Strategic planning, architecture, high-risk tradeoffs, and final high-risk cross-cutting review.
-- **Tier 2: Generalist**
-  - Models: `gpt-5.6-terra`, `claude-opus-5`, `grok-4.6`, `gemini-3.7-flash-high`, `muse-spark-1.2`, `muse-spark-1.2-contributor`
-  - Usage: Management, decomposition, integration, investigation, bounded adversarial review, and routine review.
-- **Tier 3: Contributor**
-  - Models: `gpt-5.6-luna`, `claude-sonnet-5`, `grok-4.5`, `gemini-3.7-flash-medium`, `gemini-3.7-flash-low` (low-cost bulk)
-  - Usage: Focused implementation, bounded research, bulk work, and parallel coverage.
+| Role | Use for |
+| :--- | :--- |
+| `default` | Common implementation and management. |
+| `smol` | Simple, mechanical, and scouting work. |
+| `slow` | Maximum complexity and special cases. |
+| `plan` | Planning and high-capability analysis. |
+| `review` | Independent review. |
+| `research` | High-capability research and synthesis. |
+| `task` | Common delegated implementation. |
+| `commit` | Commit-message and changelog generation. |
+| `vision` | Image-question helpers; not image generation. |
+| `advisor` | Advisory second opinions when enabled. |
 
-> Note: pi/jcode prefixed forms (openai-codex/, muse-spark/) map to same tier as unprefixed base.
+Never copy an OMP effort suffix into a non-OMP external CLI. External
+harness commands, model identifiers, and effort arguments live only in
+`~/.agents/harnesses.md`; the dispatch procedure is in
+[references/external-harnesses.md](references/external-harnesses.md). An
+external `omp` dispatch runs under the same live local settings (retry,
+fallback chains, quota handling) unless a per-run `--config` overlay
+constrains it; independent reviewers MUST carry that overlay to disable
+cross-model fallback.
 
-## Reasoning Effort
+Native `task` agent model precedence matters: agent settings can shadow
+frontmatter. For a task-specific choice, use the eval bridge's invocation-local
+model override or an explicit external command instead of frontmatter alone.
+OMP's `task` and `sonic` are agent names, distinct from the `task` model role.
+`sonic` is the mechanical worker; routing it to `@smol` changes only its model,
+not its instructions or limits. `scout` also uses `@smol`; write-capable
+workers use `@task`.
 
-The **tier-specific effort ceiling** is the highest effort permitted for a given tier and assignment: the level set or implied by the tier recommendations below, capped for Tier 1 `xhigh`/`max`/`ultra` by the special-effort gate stated there. No other clause restates that list or its conditions.
+## Judgment Role
 
-Managers are persistent and span task types: select a Manager's own tier and effort at Tier 2 `high` by default. For a Manager whose scope is genuinely strategic or high-risk, deliberately select Tier 1 `high` instead, with the reason recorded; the tier-specific effort ceiling still applies.
+`judge` selects a judgment runner (System One API), not a chat model. It takes
+no effort suffix and never goes in a chat role, fallback chain, or reviewer
+panel: it classifies, it does not review. Its runner comes from the `judge`
+entry in live OMP `modelRoles`. Image-carrying judgments are experimental; prefer
+text-only state.
 
-Single-shot Workers and Reviewers: recommend effort by tier and work type.
+For a long list of homogeneous yes/no or bucket decisions (commits, review
+threads, log lines, compare pairs), judge every item in one eval
+`judge_batch` call with the question and rubric fixed before loading the
+data, then read and verify each flagged item before acting on it.
 
-- **Tier 1:** `medium` for strategic planning. `high` for architecture, high-risk tradeoffs, and final high-risk cross-cutting review. `xhigh`, `max`, and `ultra` require an explicit current-task user request for that specific effort level as the sole authorization; a charter, agent prompt, retry, policy, or history alone does not qualify. The calling skill's authority and origin rules govern how that request is relayed to and verified by a delegated agent before it acts.
-- **Tier 2:** `high` for bounded cognitive work, including bounded adversarial review. `medium` for routine mechanical work. `xhigh` for difficult bounded investigation, integration, decomposition, or adversarial review, where the harness supports it.
-- **Tier 3:** `high` for bounded implementation or research. `medium` for repetitive work. `xhigh` for difficult bounded work where the harness supports it. `low` only for deterministic, no-judgment work.
+## Effort
 
-For single-shot work not covered by a tier's recommendation above, default to `medium`; this fallback never overrides any explicit tier recommendation above.
-
-Retries and replacements never auto-escalate tier or effort. If a task genuinely needs higher capability, select the higher tier deliberately; the tier-specific effort ceiling still applies.
-
-| Harness | Flag | Supported Values (Lowest to Highest) |
-| :--- | :--- | :--- |
-| **pi** | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| **claude** | `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` |
-| **muse** | `--reasoning-effort <EFFORT>` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra` |
-| **agy** | `--effort <level>` | `low`, `medium`, `high` |
-| **grok** | `--reasoning-effort <EFFORT>` | `low`, `medium`, `high`, `xhigh` |
-| **codex** | `-c model_reasoning_effort="<level>"` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra` |
-| **prime-agent** | `--thinking <level>` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-
-Across all tiers, use the highest harness-supported effort no greater than the selected or recommended level, except when the selected level is a Tier 1 effort covered by the special-effort gate: if the chosen harness cannot represent that exact level, do not substitute a different gated effort. Use at most Tier 1 `high` and report the limitation, or require a new user request naming an effort level the harness supports. For harnesses without an effort flag (`jcode`, `opencode`, `hermes`, `goose`, `aider`), constrain model-variant or provider selection instead (e.g., `gemini-3.7-flash-tiered`, `:thinking` suffix).
+Use the effort configured for the selected role in live OMP config; do not
+substitute a general rule or put every role on `auto`. A role `@alias` carries
+its configured effort. Use maximum effort only for an explicitly requested
+final adversarial review. External harnesses without `auto` use the concrete
+effort; that is a fixed approximation, not adaptive reasoning.
 
 ## Dispatch Rules
 
-Treat native subagents and external harnesses as equal options. Choose based on task fit, provider capacity, cost, isolation, and parallelism. Always provide an explicit role, goal, constraints, permissions, and success criteria.
+Treat native subagents and external harnesses as peer dispatch choices. Select
+between them using the factors relevant to the assignment: task and model fit,
+provider usage or capacity, cost, isolation or read-only strength, and useful
+parallelism. Assign an explicit role, bounded goal, path constraints,
+permission scope, success criteria, and output contract.
 
-Choose the dispatch mode based on the role:
+Choose the dispatch mode from the delegated role:
 
-- **Manager:** Only use channels that support stable live sessions, resume capability, live status, interrupts, and worker coordination. Do not assume Manager capabilities from simple commands. Flags like `--print`, `exec`, or `--single` are only for Workers or Reviewers unless paired with a verified continuation channel.
-- **Worker:** Only allow write access within an authorized workspace or sandbox. Require narrow repository checks and explicit staging paths. Never permit `git add -A`.
-- **Reviewer:** Use a separate agent that did not author the work. Prefer hard read-only sandboxes or strict tool allowlists. If using a soft read-only plan mode, explicitly forbid edits, commits, pushes, and other mutations.
+- **Manager:** select a channel only when current runtime capabilities or
+  behavioral evidence verify a stable live session identity, resume or
+  follow-up, live status and interrupt, and a working path to dispatch or
+  coordinate Workers and Reviewers. Do not infer Manager capability from a
+  one-shot Worker or Reviewer command. Invocations such as `--print`, `exec`,
+  `--single`, or equivalents are not Manager-capable unless a separate verified
+  continuation channel supplies every required capability; they remain valid
+  Worker or Reviewer choices. Headless `omp --print` is Worker/Reviewer only:
+  it processes prompts and exits without exposing a Manager's coordination
+  channel. `omp --mode rpc` and `acp` may serve a Manager only when the same
+  checks pass for the live process; flags alone do not prove the capability.
+- **Worker:** use a write-capable mode only within the authorized workspace or
+  sandbox. Require the repository's narrowest proving check and explicit-path
+  staging; never permit `git add -A`. For external `omp`, scope the Worker to
+  an authorized dedicated worktree passed via `--cwd`; `--cwd` selects the
+  working directory and is not a sandbox.
+- **Reviewer:** use a separate dispatch that did not author the work. Prefer a
+  hard read-only sandbox or tool allowlist. A plan mode is soft read-only and
+  requires explicit findings-only instructions that forbid edits, commits,
+  pushes, and other mutations.
 
-When using an external harness, find the correct command in [references/external-harnesses.md](references/external-harnesses.md) and use it exactly as written.
+Independence for review means a fresh-context session that did not author the
+change. Use a different model family only when the user asks for a review
+panel; then exclude the author family from every candidate and fail closed
+when no eligible model remains. Never silently substitute another model for a
+user-named reviewer; report the absence as a gate blocker.
 
-For headless Worker dispatch, you may automate confirmations only if the write scope is strictly bounded (by a sandbox, workspace flag, or dedicated worktree). Never add flags that bypass workspace or sandbox boundaries.
+When selecting an external or headless harness, read
+[references/external-harnesses.md](references/external-harnesses.md) and
+`~/.agents/harnesses.md`; launch only a harness listed there.
+
+Run write workers in parallel only when each has its own separate worktree
+(a member worktree started from the integration head for a batch) and exactly
+one integrator, the leader, merges their results, owns the tracker and the final
+publication, and decides on conflicts. Workers never share a worktree, never
+push to the integration branch, and never write the tracker. The batch
+procedure is `todo/references/batch.md`.
+
+Headless Worker dispatch may automate confirmations only when write scope is
+already bounded by a sandbox, workspace flag, or dedicated worktree. Never add
+flags that remove workspace, sandbox, or tool boundaries.
