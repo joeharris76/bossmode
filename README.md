@@ -41,10 +41,10 @@ The primary skills are:
 │       ├── manager.md             #  Manager workflow
 │       └── recovery.md            #  Resume a session
 └── shared-agent-execution/
-    ├── SKILL.md                   #  Model/effort selection & dispatch
+    ├── SKILL.md                   #  Role/effort selection & dispatch
     ├── skill.yaml                 #  Skill metadata
     └── references/
-        └── external-harnesses.md  #  External harness commands & config
+        └── external-harnesses.md  #  External harness dispatch procedure
 ```
 
 ## Use
@@ -78,7 +78,7 @@ investigation.
 
 ## Repository purpose
 
-This repository is the canonical source of the Bossmode skill and sibling `shared-agent-execution` skill.
+This repository is the canonical source of the Bossmode skill. The sibling `shared-agent-execution` skill is a pinned copy from the skill-sync-skills catalog (see `skill-sync.conf`).
 
 ## Python prototype retirement
 
